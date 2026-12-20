@@ -1471,8 +1471,8 @@
     const cats = lineCats();
     const keepCat = c => cats.indexOf(String(c || '').trim()) >= 0;
     return Object.assign({}, d, {
-      clients: (d.clients || []).filter(c => keepCat(c.programCategory) || (!String(c.programCategory || '').trim() && currLine === 'umrah')),
-      programs: (d.programs || []).filter(p => keepCat(p.category)),
+      clients: (d.clients || []).filter(c => lineOf(c) === currLine),
+      programs: (d.programs || []).filter(p => lineOf({ programCategory: p.category }) === currLine),
       omraPrograms: currLine === 'umrah' ? (d.omraPrograms || []) : [],
       turkeyPrograms: currLine === 'outbound' ? (d.turkeyPrograms || []) : [],
       adminNotes: d.adminNotes || [],
