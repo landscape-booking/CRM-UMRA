@@ -2330,8 +2330,9 @@
       const row = document.querySelector('#clientsTable tr[onclick*="rowClick(event, ' + "'" + cid + "'" + ')"]');
       if (row) {
         row.scrollIntoView({ block: "center", behavior: "smooth" });
-        row.classList.add("row-highlight");
-        setTimeout(() => row.classList.remove("row-highlight"), 4000);
+        const cells = row.querySelectorAll("td");
+        cells.forEach(td => td.style.setProperty("background", "#fff7cc", "important"));
+        setTimeout(() => cells.forEach(td => td.style.removeProperty("background")), 4000);
       }
     }
 
