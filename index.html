@@ -1804,10 +1804,10 @@
     loadLists();
     renderStatusColors();
     onPbCategoryChange();
-    loadSnapshot();
+    const hadSnapshot = loadSnapshot();
     renderQueueBadge();
     renderHeldBanner();
-    refreshData();
+    refreshData(hadSnapshot);
     setTimeout(() => { if (loadQueue().length) syncQueue(); }, 1500);
 
     if (!autoTimersStarted) {
