@@ -333,6 +333,10 @@
       .topbar{ padding:10px 14px; }
       .topbar-title span.txt{ display:none; }
     }
+    /* v5.8: رسالة الحفظ وتمييز الصف الجديد */
+    .crm-toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);background:#12b76a;color:#fff;padding:12px 22px;border-radius:12px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.22);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:3000}
+    .crm-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+    .row-highlight{background:#fff7cc !important;transition:background .4s}
   </style>
 <base target="_blank">
 </head>
@@ -1888,8 +1892,14 @@
     if (uFilter) {
       const prev = uFilter.value;
       let html = '<option value="ALL">الكل (شامل)</option>';
-      const usersSet = new Set(allData.clients.map(c => c.agentName).filter(Boolean));
-      usersSet.forEach(u => html += `<option value="${esc(u)}">${esc(u)}</option>`);
+      const empMap = new Map();
+      allData.clients.forEach(c => {
+        const k = empKey(c);
+        const idn = Number(c.id);
+        const cur = empMap.get(k);
+        if (!cur || (Number.isFinite(idn) && idn >= cur.lastId)) empMap.set(k, { name: empName(c), lastId: Number.isFinite(idn) ? idn : -1 });
+      });
+      [...empMap.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, "ar")).forEach(([k, v]) => html += `<option value="${esc(k)}">${esc(v.name)}</option>`);
       uFilter.innerHTML = html;
       if ([...uFilter.options].some(o => o.value === prev)) uFilter.value = prev;
     }
@@ -2298,6 +2308,33 @@
     return allData.tripRequests.find(r => String(r.clientId) === String(clientId) && r.status === "pending");
   }
 
+    function showToast(msg) {
+      let el = document.getElementById("crmToast");
+      if (!el) { el = document.createElement("div"); el.id = "crmToast"; el.className = "crm-toast"; document.body.appendChild(el); }
+      el.innerText = msg;
+      el.classList.add("show");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("show"), 3500);
+    }
+
+    function jumpToClient(cid) {
+      const idx = allData.clients.findIndex(c => String(c.id) === String(cid));
+      if (idx < 0) return;
+      const si = document.getElementById("searchInput"); if (si) si.value = "";
+      searchDates = []; renderDateChips();
+      activeListId = null;
+      clientsFilterKey = null;
+      clientsPage = Math.floor(idx / CLIENTS_PER_PAGE) + 1;
+      renderClients();
+      if (typeof switchTab === "function") switchTab("clients");
+      const row = document.querySelector('#clientsTable tr[onclick*="rowClick(event, ' + "'" + cid + "'" + ')"]');
+      if (row) {
+        row.scrollIntoView({ block: "center", behavior: "smooth" });
+        row.classList.add("row-highlight");
+        setTimeout(() => row.classList.remove("row-highlight"), 4000);
+      }
+    }
+
     function renderClients() {
     const tbody = document.getElementById("clientsTable");
     const mob = document.getElementById("clientsMobile");
@@ -2313,6 +2350,14 @@
       if (searchDates.length > 0 && !searchDates.includes(c.createdDate)) return false;
       if (activeList && !activeList.ids.includes(String(c.id))) return false;
       return true;
+    });
+
+    // v5.8: الأحدث أولاً - المعرّف الرقمي تنازلياً، والمعرّفات القديمة غير الرقمية تبقى في الآخر
+    filtered.sort((a, b) => {
+      const na = Number(a.id), nb = Number(b.id);
+      const va = Number.isFinite(na) ? na : -1, vb = Number.isFinite(nb) ? nb : -1;
+      if (va !== vb) return vb - va;
+      return String(b.createdDate || '').localeCompare(String(a.createdDate || ''));
     });
 
     const pager = document.getElementById("clientsPager");
@@ -2683,7 +2728,7 @@
     const toDate = document.getElementById("statToDate")?.value || "";
     const pFilter = document.getElementById("statProgramFilter")?.value || "ALL";
     return allData.clients.filter(c => {
-      if (uFilter !== "ALL" && c.agentName !== uFilter) return false;
+      if (uFilter !== "ALL" && empKey(c) !== uFilter) return false;
       if (pFilter !== "ALL" && c.programName !== pFilter) return false;
       if (fromDate && c.createdDate && c.createdDate < fromDate) return false;
       if (toDate && c.createdDate && c.createdDate > toDate) return false;
@@ -2718,6 +2763,16 @@
     return persons * rate;
   }
 
+  function empKey(c) {
+    const code = String((c && c.agentCode) || "").trim();
+    if (code) return code;
+    return "name:" + String((c && c.agentName) || "غير محدد").trim();
+  }
+  function empName(c) {
+    const n = String((c && c.agentName) || "").trim();
+    return n || "غير محدد";
+  }
+
   function renderStats() {
     const filtered = getStatsFiltered();
     lastStatsFiltered = filtered;
@@ -2734,9 +2789,11 @@
       const st = c.status || "غير محدد";
       statusCounts[st] = (statusCounts[st] || 0) + 1;
 
-      const agent = c.agentName || "غير محدد";
-      if (!empStats[agent]) empStats[agent] = { totalClients: 0, bookedClients: 0, totalSales: 0, bookedMembers: 0 };
-      empStats[agent].totalClients++;
+      const agentKey = empKey(c);
+      if (!empStats[agentKey]) empStats[agentKey] = { name: empName(c), totalClients: 0, bookedClients: 0, totalSales: 0, bookedMembers: 0, lastId: -1 };
+      empStats[agentKey].totalClients++;
+      const cidNum = Number(c.id);
+      if (Number.isFinite(cidNum) && cidNum >= empStats[agentKey].lastId) { empStats[agentKey].lastId = cidNum; empStats[agentKey].name = empName(c); }
 
       const pn = c.programName || "بدون برنامج";
       if (!progStats[pn]) progStats[pn] = { total: 0, booked: 0, members: 0, sales: 0 };
@@ -2753,11 +2810,11 @@
         totalSales += price;
         totalPaid += Number(c.paidAmount || 0);
         totalBookedMembers += members;
-        if (Number(c.paidAmount || 0) > 0) monthPersons[agent] = (monthPersons[agent] || 0) + members;
+        if (Number(c.paidAmount || 0) > 0) monthPersons[agentKey] = (monthPersons[agentKey] || 0) + members;
 
-        empStats[agent].bookedClients++;
-        empStats[agent].totalSales += price;
-        empStats[agent].bookedMembers += members;
+        empStats[agentKey].bookedClients++;
+        empStats[agentKey].totalSales += price;
+        empStats[agentKey].bookedMembers += members;
 
         progStats[pn].booked++;
         progStats[pn].members += members;
@@ -2804,7 +2861,7 @@
         allData.clients.forEach(c => {
           if (c.status !== "تم الحجز والتعاقد") return;
           if ((c.createdDate || "").slice(0, 7) !== ym) return;
-          if (uF !== "ALL" && c.agentName !== uF) return;
+          if (uF !== "ALL" && empKey(c) !== uF) return;
           mSales += Number(c.price || 0);
           mPersons += Number(c.members || 1);
         });
@@ -2825,10 +2882,10 @@
         let ratingTxt = "مقبول", ratingBadge = '<span class="badge bg-secondary">مقبول</span>';
         if (parseFloat(cr) >= 30) { ratingTxt = "ممتاز"; ratingBadge = '<span class="badge bg-success">ممتاز 🔥</span>'; }
         else if (parseFloat(cr) >= 15) { ratingTxt = "جيد جداً"; ratingBadge = '<span class="badge bg-info text-dark">جيد جداً</span>'; }
-        lastEmpRows.push([agent, es.totalClients, es.bookedClients, cr + "%", es.totalSales, comm, ratingTxt]);
+        lastEmpRows.push([es.name, es.totalClients, es.bookedClients, cr + "%", es.totalSales, comm, ratingTxt]);
         return `
           <tr>
-            <td><strong>${esc(agent)}</strong></td>
+            <td><strong>${esc(es.name)}</strong></td>
             <td class="num-dir">${es.totalClients}</td>
             <td class="num-dir fw-bold" style="color:var(--success)">${es.bookedClients}</td>
             <td class="num-dir fw-bold" style="color:var(--primary)">${cr}%</td>
@@ -2870,8 +2927,8 @@
     drawChart("chSales", { type: "bar", data: { labels: months, datasets: [{ label: "المبيعات (ج.م)", data: months.map(m => monthSales[m]), backgroundColor: "#6c5ce7" }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } } });
     const stLabels = Object.keys(statusCounts);
     drawChart("chStatus", { type: "doughnut", data: { labels: stLabels, datasets: [{ data: stLabels.map(s => statusCounts[s]), backgroundColor: stLabels.map(s => statusStyle(s).badge) }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 } } } } } });
-    const agents = Object.keys(empStats);
-    drawChart("chEmp", { type: "bar", data: { labels: agents, datasets: [{ label: "المبيعات (ج.م)", data: agents.map(a => empStats[a].totalSales), backgroundColor: "#12b76a" }] }, options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } } });
+    const agentKeys = Object.keys(empStats);
+    drawChart("chEmp", { type: "bar", data: { labels: agentKeys.map(k => empStats[k].name), datasets: [{ label: "المبيعات (ج.م)", data: agentKeys.map(k => empStats[k].totalSales), backgroundColor: "#12b76a" }] }, options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } } });
   }
 
   function exportKpiCsv() {
@@ -3485,14 +3542,19 @@
       supervisorNote: (document.getElementById("cSupervisorNote") || {}).value || ""
     };
 
+    const isNewClient = !id || String(id) === "0";
+    let savedId = null;
     try {
-      await api(body, { post: true, label: "جاري حفظ البيانات..." });
+      const res = await api(body, { post: true, label: "جاري حفظ البيانات..." });
+      savedId = (res && res.id) ? String(res.id) : (isNewClient ? null : String(id));
     } catch (err) {
       return showError(err.message, () => saveClient());
     }
     completionFor = null;
     bsClientModal.hide();
-    refreshData();
+    showToast(isNewClient ? "تم حفظ العميل" : "تم حفظ التعديل");
+    await refreshData(true);
+    if (savedId) jumpToClient(savedId);
     if (document.getElementById("sec-archive") && !document.getElementById("sec-archive").classList.contains("hidden")) loadArchive(archivePage);
   }
 
