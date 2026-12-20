@@ -397,7 +397,7 @@
   <div class="sidebar-body">
   <div class="nav-section-label">القائمة الرئيسية</div>
   <ul class="nav" id="mainTabs">
-    <li class="nav-item"><a class="nav-link active" id="t-clients" href="#" onclick="switchTab('clients'); toggleSidebar(false); return false;"><i class="fa-solid fa-address-book"></i> سجلات المعتمرين</a></li>
+    <li class="nav-item"><a class="nav-link active" id="t-clients" href="#" onclick="switchTab('clients'); toggleSidebar(false); return false;"><i class="fa-solid fa-address-book"></i> <span data-lw="records">سجلات المعتمرين</span></a></li>
     <li class="nav-item"><a class="nav-link" id="t-followup" href="#" onclick="switchTab('followup'); toggleSidebar(false); return false;"><i class="fa-solid fa-clock-rotate-left"></i> صفحة المتابعة <span id="followupBadge" class="badge bg-warning text-dark">0</span></a></li>
     <li class="nav-item hidden admin-or-tech"><a class="nav-link" id="t-pending" href="#" onclick="switchTab('pending'); toggleSidebar(false); return false;"><i class="fa-solid fa-hourglass-half"></i> شاشة قيد الحجز <span id="pendingBadge" class="badge badge-purple">0</span></a></li>
     <li class="nav-item hidden admin-or-tech"><a class="nav-link" id="t-requests" href="#" onclick="switchTab('requests'); toggleSidebar(false); return false;"><i class="fa-solid fa-envelope-open-text"></i> طلبات تعديل الرحلات <span id="requestsBadge" class="badge bg-danger">0</span></a></li>
@@ -525,7 +525,7 @@
       <!-- قسم السجلات -->
       <div id="sec-clients" class="card section-card shadow-sm">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-          <h5 class="m-0"><i class="fa-solid fa-address-book me-2" style="color:var(--primary)"></i>سجلات المعتمرين</h5>
+          <h5 class="m-0"><i class="fa-solid fa-address-book me-2" style="color:var(--primary)"></i><span data-lw="records">سجلات المعتمرين</span></h5>
           <button onclick="openClientModal()" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i> إضافة عميل</button>
         </div>
         <div class="mb-3">
@@ -1542,6 +1542,22 @@
     renderAll();
     showToast('الخط الحالي: ' + LINES[k].label);
   }
+  // كلمات كل خط — العنوان والقوايم والتصدير والتنبيهات بتتغير مع الخط
+  const LINE_WORDS = {
+    umrah:    { one: 'معتمر',        many: 'المعتمرين',               records: 'سجلات المعتمرين',        add: 'إضافة معتمر' },
+    outbound: { one: 'عميل خارجية',  many: 'عملاء السياحة الخارجية',  records: 'سجلات السياحة الخارجية', add: 'إضافة عميل' },
+    domestic: { one: 'عميل داخلية',  many: 'عملاء السياحة الداخلية',  records: 'سجلات السياحة الداخلية', add: 'إضافة عميل' }
+  };
+  function LW(k) { return (LINE_WORDS[currLine] || LINE_WORDS.umrah)[k]; }
+  function applyLineWording() {
+    document.title = 'نظام إدارة ' + LINES[currLine].label + ' والرحلات CRM';
+    document.querySelectorAll('[data-lw]').forEach(el => { el.textContent = LW(el.getAttribute('data-lw')); });
+    const si = document.getElementById('searchInput');
+    if (si) si.placeholder = 'ابحث باسم ' + LW('one') + '، الهاتف، البرنامج، الموظف...';
+    const fa = document.getElementById('floatingAddBtn');
+    if (fa) fa.title = 'إضافة ' + LW('one') + ' جديد';
+  }
+
   function renderLineSwitch() {
     const box = document.getElementById('lineSwitch');
     if (!box) return;
@@ -2162,6 +2178,7 @@
   }
   function renderAll() {
     renderLineSwitch();
+    applyLineWording();
     populateProgramsAndUsers();
     fuInitReport();
     renderClients();
@@ -2677,8 +2694,9 @@
 
     const pager = document.getElementById("clientsPager");
     if (filtered.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4"><i class="fa-solid fa-inbox fs-3 d-block mb-2"></i>لا توجد سجلات</td></tr>';
-      if (mob) mob.innerHTML = '<div class="text-center text-muted py-4"><i class="fa-solid fa-inbox fs-3 d-block mb-2"></i>لا توجد سجلات</div>';
+      const emptyMsg = 'لا توجد سجلات في ' + esc(LINES[currLine].label);
+      tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4"><i class="fa-solid fa-inbox fs-3 d-block mb-2"></i>' + emptyMsg + '</td></tr>';
+      if (mob) mob.innerHTML = '<div class="text-center text-muted py-4"><i class="fa-solid fa-inbox fs-3 d-block mb-2"></i>' + emptyMsg + '</div>';
       if (pager) pager.innerHTML = "";
       return;
     }
@@ -4658,7 +4676,7 @@ function switchTab(tab) {
     const total = t.members.reduce((s, m) => s + Number(m.members || 1), 0);
     const rows = t.members.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${esc(m.name)}</td><td class="num">${esc(m.phone || '—')}</td><td class="num">${esc(m.members || 1)}</td><td>${esc(m.programName || '—')}</td><td>${esc(m.agentName || '—')}</td></tr>`).join("");
     printHTML_("قائمة رحلة: " + t.name, `
-      <p><strong>إجمالي المعتمرين:</strong> ${t.members.length} — <strong>إجمالي الأفراد:</strong> ${total}</p>
+      <p><strong>إجمالي ${LW('many')}:</strong> ${t.members.length} — <strong>إجمالي الأفراد:</strong> ${total}</p>
       <table><thead><tr><th>#</th><th>الاسم الثلاثي</th><th>الموبايل</th><th>أفراد</th><th>البرنامج</th><th>الموظف</th></tr></thead><tbody>${rows || '<tr><td colspan="6" style="text-align:center">لا يوجد معتمرين</td></tr>'}</tbody></table>`);
   }
 
