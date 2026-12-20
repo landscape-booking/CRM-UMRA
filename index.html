@@ -485,6 +485,8 @@
 
   <div class="content">
 
+    <div id="syncBadge" class="hidden" style="position:fixed;bottom:14px;right:14px;z-index:3400;background:#f79009;color:#fff;padding:8px 14px;border-radius:10px;font-size:.8rem;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.2)"></div>
+
     <!-- تسجيل الدخول -->
     <div id="loginBox" class="card login-card">
       <img src="icons/icon-192.png" alt="نظام إدارة المعتمرين" class="login-logo" style="width:88px;height:88px;border-radius:22px;box-shadow:0 8px 22px rgba(108,92,231,.35)">
@@ -1800,6 +1802,7 @@
     loadLists();
     renderStatusColors();
     onPbCategoryChange();
+    loadSnapshot();
     refreshData();
 
     if (!autoTimersStarted) {
@@ -1866,21 +1869,10 @@
       }
       if (serverOutdated) showError(OUTDATED_MSG);
       else if (!silent) hideError();
-      populateProgramsAndUsers();
-      fuInitReport();
-      renderClients();
-      renderFollowupClients();
-      renderPendingBooking();
-      renderRequests();
-      renderFinance();
-      renderStats();
-      renderAlerts();
-      renderAdminNotesBadge();
-      renderStatusColors();
-      renderListsPanel();
-      renderProgramsAdmin();
-      renderTopSeller();
-      fillTargetInputs();
+      renderAll();
+      saveSnapshot();
+      setSyncBadge(true);
+
       if (isManagerRole()) loadTrips(true);
       if (isManagerRole()) loadWA(true).then(() => {
         waLoadState();
@@ -1891,9 +1883,74 @@
       if (role === "tech_manager") fetchUsersList();
     } catch (err) {
       console.error("خطأ جلب البيانات:", err);
-      if (!silent) showError(err.message, () => refreshData());
+      setSyncBadge(false);
+      if (!silent && !snapshotLoaded) showError(err.message, () => refreshData());
     }
   }
+
+  // v6.1: فتح فوري من آخر نسخة محفوظة على الجهاز + مؤشر حالة الاتصال
+  let snapshotLoaded = false;
+  function snapshotKey() { return "crm_snap_" + (currUser ? (currUser.username || currUser.name || "u") : "u"); }
+  function saveSnapshot() {
+    try {
+      localStorage.setItem(snapshotKey(), JSON.stringify({
+        t: Date.now(),
+        clients: allData.clients, programs: allData.programs, omraPrograms: allData.omraPrograms,
+        turkeyPrograms: allData.turkeyPrograms, adminNotes: allData.adminNotes,
+        tripRequests: allData.tripRequests, followupLog: allData.followupLog, settings: allData.settings
+      }));
+    } catch (e) {}
+  }
+  function loadSnapshot() {
+    try {
+      const raw = localStorage.getItem(snapshotKey());
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (!d || !Array.isArray(d.clients) || !d.clients.length) return false;
+      allData = {
+        clients: d.clients.map(normClient),
+        omraPrograms: d.omraPrograms || [],
+        turkeyPrograms: d.turkeyPrograms || [],
+        adminNotes: d.adminNotes || [],
+        programs: d.programs || [],
+        tripRequests: d.tripRequests || [],
+        followupLog: d.followupLog || [],
+        settings: d.settings || {}
+      };
+      snapshotLoaded = true;
+      renderAll();
+      setSyncBadge(false, d.t);
+      return true;
+    } catch (e) { return false; }
+  }
+  function renderAll() {
+    populateProgramsAndUsers();
+    fuInitReport();
+    renderClients();
+    renderFollowupClients();
+    renderPendingBooking();
+    renderRequests();
+    renderFinance();
+    renderStats();
+    renderAlerts();
+    renderAdminNotesBadge();
+    renderStatusColors();
+    renderListsPanel();
+    renderProgramsAdmin();
+    renderTopSeller();
+    fillTargetInputs();
+  }
+  function setSyncBadge(online, ts) {
+    const el = document.getElementById("syncBadge");
+    if (!el) return;
+    if (online) { el.classList.add("hidden"); return; }
+    let when = "";
+    try { when = ts ? new Date(ts).toLocaleString("ar-EG", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : ""; } catch (e) {}
+    el.innerHTML = '<i class="fa-solid fa-cloud-arrow-down me-1"></i> مفيش اتصال — بتشوف آخر نسخة' + (when ? " من " + esc(when) : "");
+    el.classList.remove("hidden");
+  }
+  window.addEventListener("online", () => { if (currUser) refreshData(true); });
+  window.addEventListener("offline", () => setSyncBadge(false));
 
   function populateProgramsAndUsers() {
     const pFilter = document.getElementById("statProgramFilter");
