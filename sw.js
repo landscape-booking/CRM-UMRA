@@ -1,4 +1,4 @@
-const CACHE_NAME = 'crm-v59';
+const CACHE_NAME = 'crm-v60';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
