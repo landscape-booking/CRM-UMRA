@@ -485,6 +485,8 @@
 
   <div class="content">
 
+    <div id="queueBadge" class="hidden" style="position:fixed;bottom:14px;left:14px;z-index:3400;background:#6c5ce7;color:#fff;padding:8px 14px;border-radius:10px;font-size:.8rem;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.2)"></div>
+    <div id="heldBanner" class="hidden" style="position:fixed;top:70px;right:14px;left:14px;z-index:3400;background:#f04438;color:#fff;padding:10px 14px;border-radius:10px;font-size:.85rem;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.2)"></div>
     <div id="syncBadge" class="hidden" style="position:fixed;bottom:14px;right:14px;z-index:3400;background:#f79009;color:#fff;padding:8px 14px;border-radius:10px;font-size:.8rem;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.2)"></div>
 
     <!-- تسجيل الدخول -->
@@ -1803,7 +1805,10 @@
     renderStatusColors();
     onPbCategoryChange();
     loadSnapshot();
+    renderQueueBadge();
+    renderHeldBanner();
     refreshData();
+    setTimeout(() => { if (loadQueue().length) syncQueue(); }, 1500);
 
     if (!autoTimersStarted) {
       autoTimersStarted = true;
@@ -1872,6 +1877,9 @@
       renderAll();
       saveSnapshot();
       setSyncBadge(true);
+      renderQueueBadge();
+      renderHeldBanner();
+      if (loadQueue().length) syncQueue();
 
       if (isManagerRole()) loadTrips(true);
       if (isManagerRole()) loadWA(true).then(() => {
@@ -1887,6 +1895,118 @@
       if (!silent && !snapshotLoaded) showError(err.message, () => refreshData());
     }
   }
+
+  // v6.2: طابور الحفظ أوفلاين + مزامنة تلقائية + شبكة أمان ضد الكتابة فوق تعديل حد تاني
+  const CONFLICT_FIELDS = ["name", "phone", "status", "members", "price", "paidAmount", "followupDate", "programName", "fb2", "supervisorNote"];
+  function queueKey() { return "crm_queue_" + (currUser ? (currUser.username || currUser.name || "u") : "u"); }
+  function heldKey() { return "crm_held_" + (currUser ? (currUser.username || currUser.name || "u") : "u"); }
+  function loadQueue() { try { const q = JSON.parse(localStorage.getItem(queueKey()) || "[]"); return Array.isArray(q) ? q : []; } catch (e) { return []; } }
+  function saveQueue(q) { try { localStorage.setItem(queueKey(), JSON.stringify(q)); } catch (e) {} }
+  function loadHeld() { try { const h = JSON.parse(localStorage.getItem(heldKey()) || "[]"); return Array.isArray(h) ? h : []; } catch (e) { return []; } }
+  function saveHeld(h) { try { localStorage.setItem(heldKey(), JSON.stringify(h)); } catch (e) {} }
+
+  function queueSave(body, isNew, prevC) {
+    const q = loadQueue();
+    q.push({
+      key: "q" + Date.now() + Math.floor(Math.random() * 1000),
+      ts: Date.now(),
+      kind: isNew ? "new" : "edit",
+      body: body,
+      base: isNew ? null : CONFLICT_FIELDS.reduce((o, f) => { o[f] = prevC ? (prevC[f] == null ? "" : String(prevC[f])) : ""; return o; }, {})
+    });
+    saveQueue(q);
+    renderQueueBadge();
+  }
+
+  function finishOfflineSave(isNew, body, prevC) {
+    // تحديث فوري على الشاشة من غير نت
+    if (isNew) {
+      const tmpId = "tmp_" + Date.now();
+      allData.clients.unshift(normClient(Object.assign({}, body, { id: tmpId, isFollowup: body.isFollowup === "نعم" })));
+    } else {
+      const rec = allData.clients.find(c => String(c.id) === String(body.id));
+      if (rec) Object.assign(rec, body, { isFollowup: body.isFollowup === "نعم" });
+    }
+    renderAll();
+    showToast(isNew ? "تم حفظ العميل على الجهاز" : "تم حفظ التعديل على الجهاز");
+    renderQueueBadge();
+  }
+
+  function renderQueueBadge() {
+    const el = document.getElementById("queueBadge");
+    if (!el) return;
+    const n = loadQueue().length;
+    if (!n) { el.classList.add("hidden"); return; }
+    el.innerHTML = '<i class="fa-solid fa-arrows-rotate me-1"></i> ' + n + ' تغيير في انتظار المزامنة';
+    el.classList.remove("hidden");
+  }
+
+  function renderHeldBanner() {
+    const el = document.getElementById("heldBanner");
+    if (!el) return;
+    const h = loadHeld();
+    if (!h.length) { el.classList.add("hidden"); return; }
+    const names = h.map(x => x.body && x.body.name ? x.body.name : "عميل").join("، ");
+    el.innerHTML = '<i class="fa-solid fa-triangle-exclamation me-1"></i> <strong>متحفظ عليهم:</strong> ' + esc(names) +
+      ' — اتعدلوا من مكان تاني بعد ما فتحت النظام، فمش هنكتب فوقهم. راجعهم وبعدين ابعتهم تاني.' +
+      ' <button class="btn btn-sm btn-light ms-2" onclick="retryHeld()">إعادة المحاولة</button>' +
+      ' <button class="btn btn-sm btn-outline-light ms-1" onclick="clearHeld()">مسح التنبيه</button>';
+    el.classList.remove("hidden");
+  }
+
+  function retryHeld() {
+    const h = loadHeld();
+    if (!h.length) return;
+    const q = loadQueue();
+    h.forEach(item => { item.base = null; q.push(item); });
+    saveQueue(q);
+    saveHeld([]);
+    renderHeldBanner();
+    renderQueueBadge();
+    syncQueue();
+  }
+  function clearHeld() { saveHeld([]); renderHeldBanner(); }
+
+  function serverChanged(item) {
+    if (!item.base || item.kind !== "edit") return false;
+    const srv = allData.clients.find(c => String(c.id) === String(item.body.id));
+    if (!srv) return false;
+    return CONFLICT_FIELDS.some(f => String(srv[f] == null ? "" : srv[f]) !== String(item.base[f] == null ? "" : item.base[f]));
+  }
+
+  let syncing = false;
+  async function syncQueue() {
+    if (syncing || !navigator.onLine || !currUser) return;
+    const q = loadQueue();
+    if (!q.length) { renderQueueBadge(); return; }
+    syncing = true;
+    const done = new Set(), held = [];
+    for (const item of q) {
+      if (serverChanged(item)) { held.push(item); done.add(item.key); continue; }
+      try {
+        const res = await api(item.body, { post: true, silent: true });
+        if (res && res.status === "success") done.add(item.key);
+        else { held.push(item); done.add(item.key); }
+      } catch (e) {
+        if (e && e.network) break;   // لسه مفيش نت: نكمل بعدين
+        held.push(item); done.add(item.key);
+      }
+    }
+    syncing = false;
+    saveQueue(loadQueue().filter(i => !done.has(i.key)));
+    if (held.length) { const h = loadHeld(); saveHeld(h.concat(held)); renderHeldBanner(); }
+    renderQueueBadge();
+    if (done.size) {
+      const el = document.getElementById("queueBadge");
+      if (el && !loadQueue().length) {
+        el.innerHTML = '<i class="fa-solid fa-circle-check me-1"></i> تمت مزامنة التغييرات';
+        el.classList.remove("hidden");
+        setTimeout(() => renderQueueBadge(), 4000);
+      }
+      refreshData(true);
+    }
+  }
+  window.addEventListener("online", () => { renderQueueBadge(); syncQueue(); });
 
   // v6.1: فتح فوري من آخر نسخة محفوظة على الجهاز + مؤشر حالة الاتصال
   let snapshotLoaded = false;
@@ -3725,10 +3845,24 @@
 
     const isNewClient = !id || String(id) === "0";
     let savedId = null;
+    if (!navigator.onLine) {
+      queueSave(body, isNewClient, prevC);
+      completionFor = null;
+      bsClientModal.hide();
+      finishOfflineSave(isNewClient, body, prevC);
+      return;
+    }
     try {
       const res = await api(body, { post: true, label: "جاري حفظ البيانات..." });
       savedId = (res && res.id) ? String(res.id) : (isNewClient ? null : String(id));
     } catch (err) {
+      if (err && err.network) {
+        queueSave(body, isNewClient, prevC);
+        completionFor = null;
+        bsClientModal.hide();
+        finishOfflineSave(isNewClient, body, prevC);
+        return;
+      }
       return showError(err.message, () => saveClient());
     }
     completionFor = null;
