@@ -1829,13 +1829,13 @@
       }, { silent: !!silent, label: "جاري تحميل البيانات..." });
 
       allData = {
-        clients: Array.isArray(data.clients) ? data.clients : [],
+        clients: Array.isArray(data.clients) ? data.clients.map(normClient) : [],
         omraPrograms: Array.isArray(data.omraPrograms) ? data.omraPrograms : [],
         turkeyPrograms: Array.isArray(data.turkeyPrograms) ? data.turkeyPrograms : [],
         adminNotes: Array.isArray(data.adminNotes) ? data.adminNotes : [],
         programs: Array.isArray(data.programs) ? data.programs : [],
         tripRequests: Array.isArray(data.tripRequests) ? data.tripRequests : [],
-        followupLog: Array.isArray(data.followupLog) ? data.followupLog : [],
+        followupLog: Array.isArray(data.followupLog) ? data.followupLog.map(r => { if (r && r.date) r.date = normDate(r.date); return r; }) : [],
         settings: data.settings || {}
       };
 
@@ -2160,7 +2160,7 @@
         code: currUser.code || "", username: currUser.username || currUser.name || "", name: currUser.name || "",
         q: document.getElementById("searchArchiveInput")?.value || "", page: archivePage
       }, { label: "جاري تحميل الأرشيف..." });
-      archiveCache = Array.isArray(data.clients) ? data.clients : [];
+      archiveCache = Array.isArray(data.clients) ? data.clients.map(normClient) : [];
       archiveTotal = data.total || 0;
       archivePage = data.page || 1;
       renderArchive();
@@ -2762,6 +2762,31 @@
     persons = Number(persons || 0);
     const rate = persons >= b3 ? r4 : persons >= b2 ? r3 : persons >= b1 ? r2 : r1;
     return persons * rate;
+  }
+
+  // v5.9: توحيد صيغة التاريخ وقت القراءة (الشيت فيه MM/DD/YYYY و YYYY-MM-DD و YYYY/MM/DD)
+  function normDate(v) {
+    if (v === null || v === undefined) return "";
+    const str = String(v).trim();
+    if (!str) return "";
+    let m = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0");
+    m = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) return m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0");
+    m = str.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+    if (m) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0");
+    const MON = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
+    m = str.match(/([A-Z][a-z]{2})[a-z]*\s*(\d{1,2})\s+(\d{4})/);
+    if (m && MON[m[1]]) return m[3] + "-" + MON[m[1]] + "-" + m[2].padStart(2, "0");
+    if (/^\d{4}-\d{1,2}$/.test(str)) return str;
+    return str;
+  }
+
+  function normClient(c) {
+    if (!c) return c;
+    c.createdDate = normDate(c.createdDate);
+    c.followupDate = normDate(c.followupDate);
+    return c;
   }
 
   function empKey(c) {
