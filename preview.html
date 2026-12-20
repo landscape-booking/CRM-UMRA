@@ -1473,11 +1473,9 @@
   // خانات كل خط — بتتحفظ جوه بيانات العميل نفسها من غير أي عمود جديد في الشيت
   const LINE_FIELDS = {
     umrah: [
-      { k: 'visa',        label: 'التأشيرة',      type: 'select', opts: ['—', 'لسه', 'اتقدمت', 'خلصت'] },
-      { k: 'makkaHotel',  label: 'فندق مكة',      type: 'text' },
-      { k: 'madinaHotel', label: 'فندق المدينة',  type: 'text' },
-      { k: 'airline',     label: 'الطيران',       type: 'text' },
-      { k: 'transport',   label: 'النقل',         type: 'select', opts: ['—', 'باص', 'ميكروباص', 'خاص', 'مفيش'] }
+      { k: 'visa',    label: 'التأشيرة',      type: 'select', opts: ['—', 'لسه', 'اتقدمت', 'خلصت'] },
+      { k: 'airline', label: 'الطيران',       type: 'text' },
+      { k: 'visaNo',  label: 'رقم التأشيرة',  type: 'text' }
     ],
     outbound: [
       { k: 'country',   label: 'الوجهة / البلد', type: 'text' },
@@ -1544,13 +1542,13 @@
   }
   // كلمات كل خط — العنوان والقوايم والتصدير والتنبيهات بتتغير مع الخط
   const LINE_WORDS = {
-    umrah:    { one: 'معتمر',        many: 'المعتمرين',               records: 'سجلات المعتمرين',        add: 'إضافة معتمر' },
-    outbound: { one: 'عميل خارجية',  many: 'عملاء السياحة الخارجية',  records: 'سجلات السياحة الخارجية', add: 'إضافة عميل' },
-    domestic: { one: 'عميل داخلية',  many: 'عملاء السياحة الداخلية',  records: 'سجلات السياحة الداخلية', add: 'إضافة عميل' }
+    umrah:    { one: 'معتمر',        many: 'المعتمرين',               records: 'سجلات المعتمرين',        add: 'إضافة معتمر', title: 'العمرة' },
+    outbound: { one: 'عميل خارجية',  many: 'عملاء السياحة الخارجية',  records: 'سجلات السياحة الخارجية', add: 'إضافة عميل',  title: 'السياحة الخارجية' },
+    domestic: { one: 'عميل داخلية',  many: 'عملاء السياحة الداخلية',  records: 'سجلات السياحة الداخلية', add: 'إضافة عميل',  title: 'السياحة الداخلية' }
   };
   function LW(k) { return (LINE_WORDS[currLine] || LINE_WORDS.umrah)[k]; }
   function applyLineWording() {
-    document.title = 'نظام إدارة ' + LINES[currLine].label + ' والرحلات CRM';
+    document.title = 'نظام إدارة ' + LW('title') + ' والرحلات CRM';
     document.querySelectorAll('[data-lw]').forEach(el => { el.textContent = LW(el.getAttribute('data-lw')); });
     const si = document.getElementById('searchInput');
     if (si) si.placeholder = 'ابحث باسم ' + LW('one') + '، الهاتف، البرنامج، الموظف...';
