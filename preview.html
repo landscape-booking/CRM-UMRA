@@ -1271,6 +1271,8 @@
           <div class="col-md-6"><label class="form-label small fw-bold">العنوان</label><input type="text" id="cAddress" class="form-control"></div>
           <div class="col-md-6"><label class="form-label small fw-bold">عدد الأفراد</label><input type="number" id="cMembers" class="form-control num-dir" value="1" min="1" oninput="onMembersChange()"></div>
 
+          <div class="col-md-12" id="lineFieldsBox"></div>
+
           <div class="col-md-6">
             <label class="form-label small fw-bold">نوع الرحلة</label>
             <select id="cProgramCategory" class="form-select" onchange="onCategoryChange()">
@@ -1467,6 +1469,55 @@
     return 'umrah';
   }
   function lineCats() { return LINES[currLine].cats; }
+
+  // خانات كل خط — بتتحفظ جوه بيانات العميل نفسها من غير أي عمود جديد في الشيت
+  const LINE_FIELDS = {
+    umrah: [
+      { k: 'visa',        label: 'التأشيرة',      type: 'select', opts: ['—', 'لسه', 'اتقدمت', 'خلصت'] },
+      { k: 'makkaHotel',  label: 'فندق مكة',      type: 'text' },
+      { k: 'madinaHotel', label: 'فندق المدينة',  type: 'text' },
+      { k: 'airline',     label: 'الطيران',       type: 'text' },
+      { k: 'transport',   label: 'النقل',         type: 'select', opts: ['—', 'باص', 'ميكروباص', 'خاص', 'مفيش'] }
+    ],
+    outbound: [
+      { k: 'country',   label: 'الوجهة / البلد', type: 'text' },
+      { k: 'airline',   label: 'الطيران',        type: 'text' },
+      { k: 'hotel',     label: 'الفندق',         type: 'text' },
+      { k: 'visa',      label: 'التأشيرة',       type: 'select', opts: ['—', 'لسه', 'اتقدمت', 'خلصت', 'مش محتاجة'] },
+      { k: 'transport', label: 'النقل',          type: 'text' }
+    ],
+    domestic: [
+      { k: 'tripName',  label: 'اسم الرحلة / المكان', type: 'text' },
+      { k: 'nights',    label: 'عدد الليالي',          type: 'number' },
+      { k: 'stay',      label: 'مكان الإقامة',         type: 'text' },
+      { k: 'transport', label: 'النقل',                type: 'select', opts: ['—', 'أتوبيس', 'ميكروباص', 'خاص'] }
+    ]
+  };
+  function renderLineFields(values) {
+    const box = document.getElementById('lineFieldsBox');
+    if (!box) return;
+    const fs = LINE_FIELDS[currLine] || [];
+    values = values || {};
+    if (!fs.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="p-3 rounded mb-1" style="border:1.5px dashed ' + LINES[currLine].color + '80;background:var(--hover-bg)">' +
+      '<div class="small fw-bold mb-2" style="color:' + LINES[currLine].color + '"><i class="fa-solid fa-tags me-1"></i> بيانات خط ' + esc(LINES[currLine].label) + '</div><div class="row g-2">' +
+      fs.map(f => {
+        const v = values[f.k] == null ? '' : String(values[f.k]);
+        if (f.type === 'select') {
+          return '<div class="col-md-4"><label class="form-label small">' + esc(f.label) + '</label><select class="form-select" id="lf_' + f.k + '">' +
+            f.opts.map(o => '<option' + (v === o ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select></div>';
+        }
+        return '<div class="col-md-4"><label class="form-label small">' + esc(f.label) + '</label><input type="' + (f.type || 'text') + '" class="form-control" id="lf_' + f.k + '" value="' + esc(v) + '"></div>';
+      }).join('') + '</div></div>';
+  }
+  function collectLineFields() {
+    const o = {};
+    (LINE_FIELDS[currLine] || []).forEach(f => {
+      const el = document.getElementById('lf_' + f.k);
+      if (el && el.value && el.value !== '—') o[f.k] = el.value;
+    });
+    return o;
+  }
   function lineScoped(d) {
     const cats = lineCats();
     const keepCat = c => cats.indexOf(String(c || '').trim()) >= 0;
@@ -3049,6 +3100,7 @@
     if (!c) return c;
     c.createdDate = normDate(c.createdDate);
     c.followupDate = normDate(c.followupDate);
+    if (c.tripDetails && typeof c.tripDetails === 'object' && c.tripDetails.lineFields) c.lineFields = c.tripDetails.lineFields;
     return c;
   }
 
@@ -3803,6 +3855,7 @@
       currentTrip = p ? { programId: p.id, details: JSON.parse(JSON.stringify(p.details)) } : { programId: "", details: null };
     }
     renderTripBox();
+    renderLineFields(c.lineFields || {});
 
     const standardStatuses = ["تم الحجز والتعاقد", "هيحجز", "حجز مبدئي", "بيفكر", "هياجل لشهر تاني", "متابعه واتساب", "مش هيحجز", "قفل السكه في وشي", "مش بيرد"];
     if (standardStatuses.includes(c.status)) {
@@ -3878,6 +3931,9 @@
     const prevC = (id && id !== "0") ? (allData.clients.find(x => String(x.id) === String(id)) || archiveCache.find(x => String(x.id) === String(id))) : null;
     const followupDone = !!(completionFor && String(completionFor.id) === String(id)) ||
       !!(prevC && (prevC.isFollowup || prevC.status === "هياجل لشهر تاني"));
+
+    const lf = collectLineFields();
+    if (Object.keys(lf).length) tripDetails = Object.assign({}, tripDetails || {}, { lineFields: lf });
 
     const body = {
       action: "saveClient",
@@ -4055,6 +4111,7 @@ function switchTab(tab) {
     const snEl2 = document.getElementById("cSupervisorNote"); if (snEl2) snEl2.value = "";
     document.getElementById('roomTypeDiv')?.classList.add('hidden');
     onCategoryChange();
+    renderLineFields({});
     onStatusChange();
     toggleFollowupFields();
     bsClientModal.show();
