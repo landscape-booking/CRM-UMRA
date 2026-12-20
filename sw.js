@@ -1,9 +1,16 @@
-const CACHE_NAME = 'crm-v61';
+const CACHE_NAME = 'crm-v62';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(SHELL)).catch(() => {}));
-  self.skipWaiting();
+  e.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(c => Promise.all(SHELL.map(u =>
+        fetch(new Request(u, { cache: 'reload' }))
+          .then(r => { if (r && r.ok) return c.put(u, r); })
+          .catch(() => {})
+      )))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
