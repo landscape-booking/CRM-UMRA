@@ -2692,7 +2692,7 @@
 
     const pager = document.getElementById("clientsPager");
     if (filtered.length === 0) {
-      const emptyMsg = 'لا توجد سجلات في ' + esc(LINES[currLine].label);
+      const emptyMsg = 'لا توجد سجلات في ' + esc(LW('title'));
       tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4"><i class="fa-solid fa-inbox fs-3 d-block mb-2"></i>' + emptyMsg + '</td></tr>';
       if (mob) mob.innerHTML = '<div class="text-center text-muted py-4"><i class="fa-solid fa-inbox fs-3 d-block mb-2"></i>' + emptyMsg + '</div>';
       if (pager) pager.innerHTML = "";
