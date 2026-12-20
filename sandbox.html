@@ -1541,6 +1541,7 @@
       const out = handle(String(p.action || ''), p);
       return Promise.resolve(new Response(JSON.stringify(out), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     };
+    window.__SANDBOX_HANDLE = handle;
     window.__SANDBOX__ = true;
   })();
 "https://script.google.com/macros/s/AKfycbzpFeUOg5YEMTmc49v7ogtluoORV89S-getLwg62re7TSzTLVqAviovc8bV2T8oBtkszw/exec";
@@ -5125,6 +5126,22 @@ function switchTab(tab) {
     box.innerHTML = lines.join('<br>');
   }
 
+</script>
+
+<script>
+(function () {
+  var h = window.__SANDBOX_HANDLE;
+  if (!h) return;
+  window.apiCall = function (params) { return Promise.resolve(h(String((params && params.action) || ''), params || {})); };
+  window.api = function (params) { return Promise.resolve(h(String((params && params.action) || ''), params || {})); };
+  window.fetchJson = function (url, init) {
+    var p = {};
+    try { new URL(String(url)).searchParams.forEach(function (v, k) { p[k] = v; }); } catch (e) {}
+    if (init && init.body) { try { p = Object.assign(p, JSON.parse(init.body)); } catch (e) {} }
+    return Promise.resolve(h(String(p.action || ''), p));
+  };
+  window.__SANDBOX_API_LOCKED__ = true;
+})();
 </script>
 </body>
 </html>
