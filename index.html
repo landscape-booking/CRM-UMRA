@@ -750,6 +750,13 @@
 
       <!-- صفحة الإحصائيات و KPIs والعمولات -->
       <div id="sec-stats" class="card section-card shadow-sm hidden">
+        <div id="alertsBox" class="card section-card mb-3 hidden" style="border-right:4px solid var(--warning)">
+          <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+            <h6 class="fw-bold m-0"><i class="fa-solid fa-bell me-1" style="color:var(--warning)"></i> تنبيهات الأداء</h6>
+            <small class="text-muted">بتتحسب من بيانات العملاء الحالية</small>
+          </div>
+          <div id="alertsList"></div>
+        </div>
         <div class="row g-2 mb-3 p-2 rounded" style="background:var(--hover-bg)">
           <div class="col-md-3">
             <label class="form-label small fw-bold">عرض إحصائيات:</label>
@@ -985,6 +992,16 @@
           <div class="col-12">
             <div class="card section-card">
               <h6 class="fw-bold"><i class="fa-solid fa-bullseye me-1 text-danger"></i> أهداف KPI الشهرية</h6>
+              <div class="row g-2 align-items-end mb-3">
+                <div class="col-md-5">
+                  <label class="form-label small fw-bold"><i class="fa-solid fa-bell me-1"></i> تنبيهات الأداء تروح لمين؟</label>
+                  <select id="alertTargetSel" class="form-select form-select-sm" onchange="saveAlertTarget()">
+                    <option value="both">المدير والموظف</option>
+                    <option value="manager">المدير فقط</option>
+                    <option value="employee">الموظف فقط</option>
+                  </select>
+                </div>
+              </div>
               <div class="row g-2 align-items-end">
                 <div class="col-md-4"><label class="form-label small">هدف المبيعات الشهري (ج.م)</label><input type="number" id="tgSalesInput" class="form-control num-dir" min="0"></div>
                 <div class="col-md-4"><label class="form-label small">هدف عدد الأفراد المتعاقدين شهرياً لكل موظف</label><input type="number" id="tgPersonsInput" class="form-control num-dir" min="0"></div>
@@ -1856,6 +1873,7 @@
       renderRequests();
       renderFinance();
       renderStats();
+      renderAlerts();
       renderAdminNotesBadge();
       renderStatusColors();
       renderListsPanel();
@@ -2789,6 +2807,83 @@
     return c;
   }
 
+  // v6.0: تنبيهات الأداء (تشتغل للمدير أو الموظف أو الاتنين حسب الإعداد)
+  function alertTargetSetting() {
+    const v = String((allData.settings || {}).alertTarget || "both").toLowerCase();
+    return (v === "manager" || v === "employee" || v === "both") ? v : "both";
+  }
+  function userEmpKey(u) {
+    const code = String((u && u.code) || "").trim();
+    if (code) return code;
+    return "name:" + String((u && (u.name || u.username)) || "غير محدد").trim();
+  }
+  function computeAlerts() {
+    const now = new Date();
+    const weekAgoStr = localDateStr(new Date(now.getTime() - 7 * 86400000));
+    const monthAgoStr = localDateStr(new Date(now.getTime() - 30 * 86400000));
+    const map = new Map();
+    allData.clients.forEach(c => {
+      const k = empKey(c);
+      if (!map.has(k)) map.set(k, { key: k, name: empName(c), total: 0, booked: 0, overdue: 0, noFollow: 0, lastDate: "", lastId: -1 });
+      const e = map.get(k);
+      const cidNum = Number(c.id);
+      if (Number.isFinite(cidNum) && cidNum >= e.lastId) { e.lastId = cidNum; e.name = empName(c); }
+      e.total++;
+      if (c.status === "تم الحجز والتعاقد") e.booked++;
+      if (c.isFollowup && c.followupDate) {
+        const dt = followupDateTime(c);
+        if (dt && dt <= now) e.overdue++;
+      } else if (["بيفكر", "متابعه واتساب", "لم يتم الرد"].includes(c.status) && c.createdDate && c.createdDate >= monthAgoStr) {
+        e.noFollow++;
+      }
+      if (c.createdDate && c.createdDate > e.lastDate) e.lastDate = c.createdDate;
+    });
+    const out = [];
+    map.forEach(e => {
+      const items = [];
+      if (e.overdue > 0) items.push({ label: e.overdue + " متابعة متأخرة" });
+      if (e.noFollow >= 5) items.push({ label: e.noFollow + " عميل جديد من غير تاريخ متابعة" });
+      if (e.total >= 30 && (e.booked / e.total) * 100 < 5) items.push({ label: "نسبة التحويل " + ((e.booked / e.total) * 100).toFixed(1) + "%" });
+      if (!e.lastDate || e.lastDate < weekAgoStr) items.push({ label: "مفيش عملاء جداد آخر 7 أيام" });
+      if (items.length) out.push({ key: e.key, name: e.name, total: e.total, items: items });
+    });
+    return out.sort((a, b) => b.items.length - a.items.length || b.total - a.total);
+  }
+  function renderAlerts() {
+    const box = document.getElementById("alertsBox");
+    const list = document.getElementById("alertsList");
+    if (!box || !list) return;
+    const target = alertTargetSetting();
+    const isMgr = isManagerRole();
+    const show = target === "both" || (target === "manager" && isMgr) || (target === "employee" && !isMgr);
+    if (!show) { box.classList.add("hidden"); return; }
+    const all = computeAlerts();
+    const rows = isMgr ? all : all.filter(a => a.key === userEmpKey(currUser));
+    box.classList.remove("hidden");
+    if (!rows.length) {
+      list.innerHTML = '<div class="text-muted small"><i class="fa-solid fa-circle-check me-1" style="color:var(--success)"></i> مفيش تنبيهات دلوقتي</div>';
+      return;
+    }
+    list.innerHTML = rows.map(a => `
+      <div class="d-flex justify-content-between align-items-start gap-2 py-2 border-bottom flex-wrap">
+        <div><strong>${esc(a.name)}</strong> <span class="text-muted small">(${a.total} عميل)</span></div>
+        <div class="d-flex flex-wrap gap-1">
+          ${a.items.map(i => '<span class="badge bg-warning text-dark">' + esc(i.label) + '</span>').join(" ")}
+        </div>
+      </div>`).join("");
+  }
+  async function saveAlertTarget() {
+    const el = document.getElementById("alertTargetSel");
+    const val = (el && el.value) || "both";
+    allData.settings.alertTarget = val;
+    renderAlerts();
+    try {
+      await api({ action: "saveSetting", role: currUser.role, key: "alertTarget", value: val }, { post: true, label: "جاري حفظ الإعداد..." });
+    } catch (e) {
+      showError(e.message);
+    }
+  }
+
   function empKey(c) {
     const code = String((c && c.agentCode) || "").trim();
     if (code) return code;
@@ -2970,6 +3065,8 @@
 
   const SETTING_KEYS = ["targetSales", "targetPersons", "comBreak1", "comRate1", "comBreak2", "comRate2", "comBreak3", "comRate3", "comBreak4", "comRate4"];
   function fillTargetInputs() {
+    const atSel = document.getElementById("alertTargetSel");
+    if (atSel) atSel.value = alertTargetSetting();
     SETTING_KEYS.forEach(k => {
       const el = document.getElementById(k === "targetSales" ? "tgSalesInput" : k === "targetPersons" ? "tgPersonsInput" : k);
       if (el && document.activeElement !== el) el.value = allData.settings[k] || "";
